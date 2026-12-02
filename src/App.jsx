@@ -37,6 +37,12 @@ function Icon({ name, size = 20 }) {
   );
 }
 
+function Photo({ pref, ...rest }) {
+  const url = photoUrl(pref);
+  useEffect(() => { if (!url) loadPhotos([pref]); }, [pref, url]);
+  return url ? <img src={url} alt="" {...rest} /> : <span className="ph-wait"><span className="spinner small" /></span>;
+}
+
 function ScoreBadge({ score, big }) {
   const l = scoreLevel(score);
   return <span className={'score-badge' + (big ? ' big' : '')} style={{ background: l.color }} title={l.label}>{score ?? '—'}</span>;
@@ -143,7 +149,6 @@ function App() {
 
   const [, setPhotoTick] = useState(0);
   useEffect(() => onPhotosLoaded(() => setPhotoTick((n) => n + 1)), []);
-  useEffect(() => { loadPhotos(reports.flatMap(photoRefsOf)); }, [reports]);
 
   const getReport = (id) => reports.find((r) => r.id === id);
 
@@ -637,7 +642,7 @@ function FindingSheet({ cat, cfg, finding, store, showToast, onSave, onClose, re
           <div className="photo-grid">
             {photos.map((p, i) => (
               <div key={p.slice(-24) + i} className="photo">
-                <img src={photoUrl(p)} alt="" loading="lazy" />
+                <Photo pref={p} />
                 {!readOnly && <button className="photo-x" onClick={() => setPhotos(photos.filter((_, j) => j !== i))} aria-label="הסרת תמונה"><Icon name="x" size={14} /></button>}
               </div>
             ))}
@@ -897,7 +902,7 @@ function Dashboard({ reports, cfg, setRoute }) {
           <div className="cards">
             {list.map((x, i) => (
               <button key={i} className={'card find-card ' + x.f.status} onClick={() => setRoute({ view: 'element', reportId: x.r.id, elementId: x.e.id })}>
-                {x.f.photos?.[0] ? <img src={photoUrl(x.f.photos[0])} alt="" loading="lazy" /> : <span className="noimg"><Icon name="image" /></span>}
+                {x.f.photos?.[0] ? <Photo pref={x.f.photos[0]} /> : <span className="noimg"><Icon name="image" /></span>}
                 <div className="rc-main">
                   <b>{x.cat.name}</b>
                   <div className="rc-meta"><span>{stageOf(x.cat.stage, cfg).name}</span><span>{x.r.line}</span><span>{fmtDate(x.r.date)}</span></div>

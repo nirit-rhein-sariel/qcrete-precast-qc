@@ -10,7 +10,7 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, setDoc, getDoc, deleteDoc, onSnapshot, query, orderBy, limit,
+  collection, doc, setDoc, getDoc, getDocFromCache, deleteDoc, onSnapshot, query, orderBy, limit,
 } from 'firebase/firestore';
 
 export const ACCOUNT_EMAIL = 'inspector@precast-qc.app';
@@ -55,9 +55,12 @@ export async function loadPhotos(refs) {
   if (!need.length) return;
   await Promise.all(need.map((id) => {
     if (!pending.has(id)) {
-      pending.set(id, getDoc(doc(fsRef, 'photos', id)).then((s) => {
-        if (s.exists()) photoCache.set(id, s.data().data);
-      }).catch(() => {}).finally(() => pending.delete(id)));
+      const ref = doc(fsRef, 'photos', id);
+      // photos never change, so the local cache is tried first (saves daily read quota)
+      pending.set(id, getDocFromCache(ref).catch(() => null)
+        .then((c) => (c && c.exists() ? c : getDoc(ref)))
+        .then((s) => { if (s && s.exists()) photoCache.set(id, s.data().data); })
+        .catch(() => {}).finally(() => pending.delete(id)));
     }
     return pending.get(id);
   }));
