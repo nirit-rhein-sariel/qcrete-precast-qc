@@ -151,6 +151,11 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .toast{position:fixed;bottom:92px;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 18px;border-radius:12px;z-index:60;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.2);max-width:90vw}
 .toast.error{background:var(--red)} .toast.ok{background:var(--ok)}
 .splash{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;color:var(--muted)}
+.connect{max-width:420px;margin:0 auto;min-height:100vh;padding:40px 20px;display:flex;flex-direction:column;gap:14px;justify-content:center;text-align:center}
+.connect .stripe{position:static;border-radius:3px;overflow:hidden}
+.connect-form{display:flex;flex-direction:column;gap:12px;text-align:right}
+.connect-err{background:#FDF2F0;color:var(--red);border-radius:10px;padding:8px 12px;font-weight:600}
+.connect .splash-logos{justify-content:space-between}
 .splash-logos{display:flex;gap:28px;align-items:center}
 .splash-logos img:first-child{height:60px} .splash-logos img:last-child{height:40px}
 .spinner{width:30px;height:30px;border:3px solid #D5DAE3;border-top-color:var(--orange);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto}
@@ -283,6 +288,7 @@ fieldset.plain:disabled .btn{display:none}
 </head>
 <body>
 <div id="root"></div>
+<script src="firebase-config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

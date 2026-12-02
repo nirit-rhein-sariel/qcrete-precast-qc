@@ -4,7 +4,7 @@ import {
   withDefaults, elementScore, reportScore, scoreLevel, findingWeight, catOf, stageOf,
   uid, todayISO, fmtDate,
 } from './config.js';
-import { createStore, photoUrl, loadPhotos, onPhotosLoaded, photoRefsOf } from './store.js';
+import { initCloud, photoUrl, loadPhotos, onPhotosLoaded, photoRefsOf } from './store.js';
 import { buildPages, renderPdf, PAGE_W, PAGE_H } from './pdf.js';
 
 const LOGOS = { ramet: 'ramet.png', qcrete: 'qcrete.png' };
@@ -86,7 +86,21 @@ function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  useEffect(() => { createStore().then(setStore); }, []);
+  const cloud = useMemo(() => { try { return initCloud(); } catch (e) { console.error(e); return null; } }, []);
+  const [authState, setAuthState] = useState('loading');
+  useEffect(() => {
+    if (!cloud) { setAuthState('nocfg'); return; }
+    return cloud.onAuth((u) => {
+      if (u) { setStore(cloud.store()); setAuthState('in'); }
+      else { setStore(null); setRemote([]); setLocal({}); setLoaded(false); setAuthState('out'); }
+    });
+  }, [cloud]);
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener('online', on); window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
 
   useEffect(() => {
     if (!store) return;
@@ -167,11 +181,13 @@ function App() {
     setRoute({ view: 'list' });
   };
 
+  if (authState === 'nocfg') return <SetupScreen />;
+  if (authState === 'out') return <ConnectScreen cloud={cloud} />;
   if (!store) return <Splash />;
 
   const tab = ['list', 'report', 'element', 'preview'].includes(route.view) ? 'list' : route.view;
   const readOnly = false;
-  const ctx = { store, cfg, reports, getReport, updateReport, setRoute, showToast, readOnly };
+  const ctx = { store, cfg, reports, getReport, updateReport, setRoute, showToast, readOnly, cloud };
 
   return (
     <div className="app">
@@ -181,7 +197,8 @@ function App() {
         <img src={LOGOS.qcrete} alt="Qcrete" className="tb-qcrete" />
       </header>
       <Stripe />
-      {stale && <div className="banner">הנתונים עדיין לא נטענו מהשרת – ייתכן שהתצוגה אינה עדכנית.</div>}
+      {!online && <div className="banner">אין חיבור לרשת – אפשר להמשיך לעבוד, הכול יסונכרן לענן כשהחיבור יחזור.</div>}
+      {online && stale && <div className="banner">טוען נתונים מהענן…</div>}
       {readOnly && <div className="banner">יש לך הרשאת צפייה בלבד. לתיעוד ליקויים יש לבקש הרשאת עריכה.</div>}
 
       <main className="main">
@@ -216,6 +233,44 @@ function Splash() {
       <div className="splash-logos"><img src={LOGOS.ramet} alt="" /><img src={LOGOS.qcrete} alt="" /></div>
       <div className="spinner" />
       <p>טוען…</p>
+    </div>
+  );
+}
+
+function SetupScreen() {
+  return (
+    <div className="splash">
+      <div className="splash-logos"><img src={LOGOS.ramet} alt="" /><img src={LOGOS.qcrete} alt="" /></div>
+      <p className="center" style={{ maxWidth: 320 }}>האפליקציה עוד לא חוברה לענן. יש להשלים את הגדרת Firebase.</p>
+    </div>
+  );
+}
+
+function ConnectScreen({ cloud }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!code.trim()) return;
+    setBusy(true); setErr('');
+    try { await cloud.connect(code); }
+    catch (x) { setErr(x.message); setBusy(false); }
+  };
+  return (
+    <div className="connect">
+      <div className="splash-logos"><img src={LOGOS.ramet} alt="רמט טרום" /><img src={LOGOS.qcrete} alt="Qcrete" /></div>
+      <Stripe />
+      <h1>בקרת איכות – ייצור אלמנטים</h1>
+      <p className="muted">חיבור המכשיר לענן נעשה פעם אחת בלבד. אחרי החיבור האפליקציה תיפתח ישירות, בלי קוד.</p>
+      <form onSubmit={submit} className="connect-form">
+        <input type="email" name="username" autoComplete="username" value="inspector@precast-qc.app" readOnly hidden />
+        <label className="field wide"><span>קוד חיבור</span>
+          <input className="input ltr" type="password" autoComplete="current-password" value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+        </label>
+        {err && <div className="connect-err">{err}</div>}
+        <button className="btn primary big" type="submit" disabled={busy || !code.trim()}>{busy ? 'מתחבר…' : 'חיבור המכשיר'}</button>
+      </form>
     </div>
   );
 }
@@ -860,7 +915,8 @@ function Dashboard({ reports, cfg, setRoute }) {
 }
 
 // ============ Settings ============
-function Settings({ cfg, store, showToast }) {
+function Settings({ cfg, store, showToast, cloud }) {
+  const [askOut, setAskOut] = useState(false);
   const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(cfg)));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -886,6 +942,7 @@ function Settings({ cfg, store, showToast }) {
         {can && <button className="btn primary" disabled={!dirty || saving} onClick={save}>{saving ? 'שומר…' : 'שמירה'}</button>}
       </div>
       <BackupCard store={store} showToast={showToast} />
+      {askOut && <Dialog title="לנתק את המכשיר?" text="הנתונים נשארים שמורים בענן. כדי להתחבר שוב יהיה צורך בקוד החיבור." okLabel="ניתוק" danger onOk={() => cloud.disconnect()} onCancel={() => setAskOut(false)} />}
 
       <fieldset disabled={!can} className="plain">
         <div className="card">
@@ -931,6 +988,7 @@ function Settings({ cfg, store, showToast }) {
           </div>
         </div>
       </fieldset>
+      <div className="center"><button className="btn ghost danger-text" onClick={() => setAskOut(true)}>ניתוק המכשיר מהענן</button></div>
 
     </section>
   );
@@ -982,11 +1040,10 @@ function BackupCard({ store, showToast }) {
     <div className="card">
       <h3>גיבוי ושחזור</h3>
       <p className="muted small">
-        הנתונים והתמונות נשמרים בטלפון הזה בלבד. כדאי לגבות פעם בשבוע ולשמור את הקובץ בוואטסאפ, במייל או ב-Google Drive.
+        הנתונים והתמונות נשמרים בענן ומסונכרנים אוטומטית. גיבוי לקובץ הוא שכבת הגנה נוספת – מומלץ פעם בחודש, ולשמור אותו ב-Google Drive או במייל.
         {last ? ` גיבוי אחרון: ${new Date(last).toLocaleDateString('he-IL')}.` : ' עדיין לא בוצע גיבוי.'}
         {usage?.usage ? ` נפח בשימוש: ${mb(usage.usage)}MB.` : ''}
       </p>
-      {!store.persisted && <p className="small warn-text">כדי שהדפדפן לא ימחק את הנתונים, הוסיפו את האפליקציה למסך הבית (בתפריט הדפדפן: "הוספה למסך הבית").</p>}
       <div className="row-wrap">
         {!file && <button className="btn primary" onClick={makeBackup} disabled={!!busy}><Icon name="download" size={18} /> {busy || 'יצירת קובץ גיבוי'}</button>}
         {file && canShare && <button className="btn primary" onClick={share}><Icon name="share" size={18} /> שמירה / שליחה</button>}
